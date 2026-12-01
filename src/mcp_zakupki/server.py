@@ -25,9 +25,10 @@ import atexit
 import logging
 import os
 import sys
-from typing import Any
+from typing import Annotated, Any
 
 from fastmcp import FastMCP
+from pydantic import Field
 
 from . import __version__
 from .config import DEFAULT_PROVIDER_CHAIN, AppConfig
@@ -114,55 +115,139 @@ async def ping() -> dict[str, Any]:
 
 @mcp.tool()
 async def search_tenders(
-    law_type: list[str] | None = None,
-    query: str | None = None,
-    okpd2_codes: list[str] | None = None,
-    ktru_codes: list[str] | None = None,
-    regions: list[str] | None = None,
-    customer_inn: str | None = None,
-    customer_ogrn: str | None = None,
-    platform: list[str] | None = None,
-    price_min_rub: float | None = None,
-    price_max_rub: float | None = None,
-    status: list[str] | None = None,
-    smp_only: bool = False,
-    publish_date_from: str | None = None,
-    publish_date_to: str | None = None,
-    applications_deadline_from: str | None = None,
-    applications_deadline_to: str | None = None,
-    limit: int = 20,
-    next_page_token: str | None = None,
+    law_type: Annotated[
+        list[str] | None,
+        Field(description=(
+            "44-fz или 223-fz. По умолчанию оба. 615-pp доступен в прямом поиске "
+            "ЕИС."
+        )),
+    ] = None,
+    query: Annotated[
+        str | None,
+        Field(description=(
+            "Ключевые слова или номер извещения. В ЕИС передавайте отдельно от "
+            "customer_inn."
+        )),
+    ] = None,
+    okpd2_codes: Annotated[
+        list[str] | None,
+        Field(description=(
+            "Коды ОКПД2. Поддержка зависит от провайдера. Для ЕИС и API ATOMNO "
+            "оставьте пустым."
+        )),
+    ] = None,
+    ktru_codes: Annotated[
+        list[str] | None,
+        Field(description=(
+            "Коды КТРУ. Поддержка зависит от провайдера. Для ЕИС и API ATOMNO "
+            "оставьте пустым."
+        )),
+    ] = None,
+    regions: Annotated[
+        list[str] | None,
+        Field(description=(
+            "Коды регионов заказчика строками из 01–99, например «66»."
+        )),
+    ] = None,
+    customer_inn: Annotated[
+        str | None,
+        Field(description=(
+            "Поисковый ИНН из 10 или 12 цифр. Передавайте отдельно от query в ЕИС."
+        )),
+    ] = None,
+    customer_ogrn: Annotated[
+        str | None,
+        Field(description=(
+            "ОГРН или ОГРНИП заказчика. Для ЕИС и API ATOMNO оставьте пустым."
+        )),
+    ] = None,
+    platform: Annotated[
+        list[str] | None,
+        Field(description=(
+            "Коды электронных площадок. Для ЕИС и API ATOMNO оставьте пустым."
+        )),
+    ] = None,
+    price_min_rub: Annotated[
+        float | None,
+        Field(description=(
+            "Минимальная начальная цена в рублях. Для ЕИС и API ATOMNO оставьте "
+            "пустым."
+        )),
+    ] = None,
+    price_max_rub: Annotated[
+        float | None,
+        Field(description=(
+            "Максимальная начальная цена в рублях. Для ЕИС и API ATOMNO оставьте "
+            "пустым."
+        )),
+    ] = None,
+    status: Annotated[
+        list[str] | None,
+        Field(description=(
+            "Список статусов закупки. Для ЕИС и API ATOMNO оставьте пустым."
+        )),
+    ] = None,
+    smp_only: Annotated[
+        bool,
+        Field(description=(
+            "Отбор закупок для малого бизнеса. Для ЕИС и API ATOMNO оставьте false."
+        )),
+    ] = False,
+    publish_date_from: Annotated[
+        str | None,
+        Field(description=(
+            "Начало периода публикации в ГГГГ-ММ-ДД. Для ЕИС и API ATOMNO оставьте "
+            "пустым."
+        )),
+    ] = None,
+    publish_date_to: Annotated[
+        str | None,
+        Field(description=(
+            "Конец периода публикации в ГГГГ-ММ-ДД. Для ЕИС и API ATOMNO оставьте "
+            "пустым."
+        )),
+    ] = None,
+    applications_deadline_from: Annotated[
+        str | None,
+        Field(description=(
+            "Начало диапазона сроков подачи заявок. Для ЕИС и API ATOMNO оставьте "
+            "пустым."
+        )),
+    ] = None,
+    applications_deadline_to: Annotated[
+        str | None,
+        Field(description=(
+            "Конец диапазона сроков подачи заявок. Для ЕИС и API ATOMNO оставьте "
+            "пустым."
+        )),
+    ] = None,
+    limit: Annotated[
+        int,
+        Field(description=(
+            "Размер страницы ЕИС/API ATOMNO — 10, 20 или 50. По умолчанию 20."
+        )),
+    ] = 20,
+    next_page_token: Annotated[
+        str | None,
+        Field(description=(
+            "Перенесите токен из предыдущего ответа. Для ЕИС/API ATOMNO это номер "
+            "страницы строкой без ведущих нулей."
+        )),
+    ] = None,
 ) -> dict[str, Any]:
-    """Найти тендеры (44-ФЗ / 223-ФЗ / 615-ПП) по фильтрам в ЕИС zakupki.gov.ru.
+    """Найти извещения ЕИС по словам или реестровому номеру, например при поиске закупок на
+    поставку бумаги. Для подробной карточки и ссылок на документы по известному номеру
+    используйте get_tender.
 
-    Поиск ЕИС принимает текст или ИНН, выбор закона и код региона заказчика.
-    Размер страницы — 10, 20 или 50. API ATOMNO принимает 44-ФЗ и 223-ФЗ.
-    Другие фильтры зависят от выбранного источника.
-    Возвращает разобранные карточки страницы. next_page_token выдаётся,
-    когда ЕИС показывает переход на следующую страницу.
+    Запрос на чтение. Официальная ЕИС доступна без ключа. При настроенном ключе ATOMNO
+    каждый вызов идёт в API и учитывается по его квоте. Поиск ЕИС и этот клиент API
+    принимают query или customer_inn по отдельности, закон и регион заказчика. ИНН в ЕИС
+    используется как поисковый текст. Проверяйте ИНН в результате перед выводом о
+    заказчике.
 
-    Args:
-        law_type: список из ["44-fz", "223-fz", "615-pp"]; default — оба ФЗ.
-        query: текст поиска или реестровый номер закупки.
-        okpd2_codes: коды ОКПД2 (можно префиксы: "62.0" включит всё под 62.0).
-        ktru_codes: коды КТРУ для более точной фильтрации.
-        regions: коды региона заказчика ("66" — Свердловская область, "74" — Челябинская).
-        customer_inn: поиск по ИНН заказчика (10 цифр — юрлицо, 12 — ИП).
-            В ЕИС указывайте отдельно от query.
-        customer_ogrn: ОГРН заказчика (13 — юр.лицо, 15 — ИП).
-        platform: ЭТП ("sberbank_ast", "rts_tender", "roseltorg", "tek_torg",
-            "gpb", "rad", "fabrikant", "agz_rt").
-        price_min_rub / price_max_rub: диапазон НМЦК в рублях.
-        status: статус тендера ("published", "applications_open",
-            "applications_closed", "in_progress", "completed", "cancelled",
-            "all_active").
-        smp_only: только закупки среди субъектов малого предпринимательства.
-        publish_date_from / publish_date_to: диапазон даты публикации (YYYY-MM-DD).
-        applications_deadline_from / applications_deadline_to: диапазон срока подачи заявок.
-        limit: запрашиваемый размер страницы ЕИС (10/20/50, default 20),
-            не гарантия числа разобранных карточек; другие провайдеры — 1–100.
-        next_page_token: для ЕИС — номер страницы от 1 до 2147483647,
-            без пробелов и ведущих нулей; None — первая страница.
+    Ответ содержит страницу карточек и next_page_token, когда ЕИС показывает переход. При
+    наличии токена продолжайте с прежними фильтрами. Для ЕИС и API ATOMNO клиент
+    отклоняет фильтры цен, дат, статусов, ОКПД2 и другие поля с пометкой о провайдере.
     """
     try:
         ctx = await _get_ctx()
@@ -194,17 +279,35 @@ async def search_tenders(
 
 @mcp.tool()
 async def get_tender(
-    reg_number: str,
-    include_documents: bool = True,
-    include_protocols: bool = False,
+    reg_number: Annotated[
+        str,
+        Field(description=(
+            "Реестровый номер извещения строкой. Для 223-ФЗ — 11 цифр, для 44-ФЗ — "
+            "19–21."
+        )),
+    ],
+    include_documents: Annotated[
+        bool,
+        Field(description=(
+            "Добавить доступные ссылки на документы. По умолчанию true."
+        )),
+    ] = True,
+    include_protocols: Annotated[
+        bool,
+        Field(description=(
+            "Для официальной ЕИС и API ATOMNO оставьте false. Получение протоколов "
+            "зависит от провайдера."
+        )),
+    ] = False,
 ) -> dict[str, Any]:
-    """Получить карточку закупки по реестровому номеру ЕИС.
+    """Получить карточку одного извещения по реестровому номеру ЕИС. Возвращает предмет
+    закупки, заказчика, доступные даты и суммы, ссылку на ЕИС и по запросу ссылки на
+    документы.
 
-    Args:
-        reg_number: реестровый номер строкой, например "0173100007426000018"
-            (44-ФЗ) или "32616599714" (223-ФЗ).
-        include_documents: включить доступные ссылки на документы.
-        include_protocols: загрузить протоколы, если это умеет источник.
+    Запрос на чтение. Официальная ЕИС доступна без ключа. При настроенном ключе ATOMNO
+    каждый запрос идёт в API. Если номер неизвестен, используйте search_tenders. ЕИС и
+    API ATOMNO поддерживают ссылки на документы при их наличии. Для них оставьте
+    include_protocols=false.
     """
     try:
         ctx = await _get_ctx()
